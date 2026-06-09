@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>🗺️ กล้องวงจรปิด อุบลราชธานี | CCTV + สถานีน้ำ M7</title>
+    <!-- Google Fonts & Font Awesome -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <!-- Leaflet CSS + JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- HLS.js สำหรับเล่นสตรีม HLS -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0b1120;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* Top bar: โปร่งใส ไม่มีพื้นหลัง ไม่บังแผนที่ */
+        .top-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1000;
+            background: transparent;
+            backdrop-filter: none;
+            border: none;
+            box-shadow: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px 20px;
+            pointer-events: none;
+        }
+        .datetime-box {
+            background: rgba(0, 0, 0, 0.45);
+            backdrop-filter: blur(4px);
+            padding: 6px 20px;
+            border-radius: 60px;
+            color: white;
+            font-weight: 600;
+            border: 1px solid rgba(250, 204, 21, 0.3);
+            text-align: center;
+            pointer-events: auto;
+            font-size: 0.9rem;
+        }
+        .datetime-box i {
+            margin-right: 8px;
+            color: #facc15;
+        }
+        .datetime-text {
+            font-size: 0.95rem;
+            font-weight: 600;
+        }
+
+        /* SIDEBAR ฝั่งซ้าย */
+        .sidebar {
+            position: fixed;
+            left: 0;
+            top: 70px;
+            bottom: 0;
+            width: 330px;
+            background: rgba(15, 23, 42, 0.92);
+            backdrop-filter: blur(20px);
+            border-right: 1px solid rgba(255,255,255,0.15);
+            z-index: 900;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.4, 1.1);
+            transform: translateX(0);
+            border-radius: 0 28px 0 0;
+            box-shadow: 8px 0 32px rgba(0,0,0,0.4);
+        }
+        .sidebar.collapsed {
+            transform: translateX(-100%);
+        }
+        .sidebar-header {
+            padding: 18px 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.2);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .sidebar-header h3 {
+            color: white;
+            font-weight: 700;
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .sidebar-header h3 i {
+            color: #facc15;
+        }
+        .toggle-btn {
+            background: rgba(255,255,255,0.12);
+            border: none;
+            color: white;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: 0.2s;
+            font-size: 1.1rem;
+        }
+        .toggle-btn:hover {
+            background: #facc15;
+            color: #0f172a;
+            transform: scale(1.02);
+        }
+        .camera-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 10px;
+        }
+        .camera-list::-webkit-scrollbar {
+            width: 5px;
+        }
+        .camera-list::-webkit-scrollbar-track {
+            background: #1e2a3a;
+            border-radius: 10px;
+        }
+        .camera-list::-webkit-scrollbar-thumb {
+            background: #facc15;
+            border-radius: 10px;
+        }
+        .camera-item {
+            background: rgba(30, 41, 59, 0.7);
+            margin-bottom: 12px;
+            padding: 12px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border-left: 4px solid #facc15;
+            color: #f1f5f9;
+            font-size: 0.85rem;
+            font-weight: 500;
+            backdrop-filter: blur(4px);
+        }
+        .camera-item:hover {
+            background: #2d3e5f;
+            transform: translateX(6px);
+            border-left-color: #60a5fa;
+        }
+        .camera-item strong {
+            display: block;
+            font-size: 0.9rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .cam-coord {
+            font-size: 0.7rem;
+            font-family: monospace;
+            color: #94a3b8;
+            margin-top: 6px;
+        }
+        .badge-count {
+            background: #facc15;
+            color: #0f172a;
+            border-radius: 40px;
+            padding: 2px 12px;
+            font-size: 0.75rem;
+            font-weight: bold;
+        }
+
+        .sidebar-toggle-float {
+            position: fixed;
+            left: 20px;
+            bottom: 28px;
+            background: #facc15;
+            color: #0f172a;
+            border: none;
+            width: 52px;
+            height: 52px;
+            border-radius: 30px;
+            z-index: 950;
+            cursor: pointer;
+            font-size: 1.6rem;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+            transition: 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sidebar-toggle-float:hover {
+            background: #ffb347;
+            transform: scale(1.05);
+        }
+
+        #map {
+            height: 100vh;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ปรับแต่ง popup */
+        .leaflet-popup-content-wrapper {
+            border-radius: 24px !important;
+            padding: 0 !important;
+            overflow: hidden;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.4);
+        }
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: auto !important;
+            min-width: 280px;
+            max-width: 340px;
+        }
+        .camera-popup {
+            font-family: 'Inter', sans-serif;
+            background: white;
+        }
+        .popup-title {
+            background: linear-gradient(135deg, #0f172a, #1e293b);
+            padding: 12px 18px;
+            color: white;
+            font-weight: 700;
+            font-size: 0.95rem;
+            border-bottom: 2px solid #facc15;
+        }
+        .popup-coord {
+            background: #f8fafc;
+            padding: 8px 16px;
+            font-size: 0.7rem;
+            font-family: monospace;
+            color: #1e293b;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .video-container {
+            padding: 12px;
+            background: #000;
+            text-align: center;
+        }
+        video {
+            width: 100%;
+            max-height: 210px;
+            border-radius: 18px;
+            background: #0a0a0a;
+        }
+        .stream-note {
+            font-size: 0.68rem;
+            text-align: center;
+            background: #eef2ff;
+            padding: 8px;
+            color: #1e3a8a;
+            font-weight: 500;
+        }
+        .leaflet-control-layers {
+            background: rgba(15, 23, 42, 0.85) !important;
+            backdrop-filter: blur(8px);
+            border-radius: 20px !important;
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            margin-top: 12px !important;
+        }
+        .leaflet-control-layers-expanded {
+            padding: 10px 12px !important;
+        }
+        .leaflet-control-layers-selector {
+            margin-top: 3px !important;
+        }
+        .leaflet-control-layers-base label {
+            color: #e2e8f0 !important;
+            font-weight: 500;
+            font-size: 0.85rem;
+        }
+        /* ทำให้ marker สีแดงสำหรับ M7 */
+        .red-marker img {
+            filter: brightness(0.8) invert(18%) sepia(98%) saturate(2000%) hue-rotate(350deg) !important;
+        }
+        @media (max-width: 640px) {
+            .sidebar { width: 280px; }
+            .datetime-text { font-size: 0.75rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="top-bar">
+    <div class="datetime-box">
+        <i class="far fa-clock"></i>
+        <span class="datetime-text" id="thaiDateTime">-- -- ----, --:--:--</span>
+    </div>
+</div>
+
+<div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+        <h3><i class="fas fa-video"></i> กล้องวงจรปิด อุบล <span class="badge-count" id="camCountSpan">0</span></h3>
+        <button class="toggle-btn" id="closeSidebarBtn"><i class="fas fa-chevron-left"></i></button>
+    </div>
+    <div class="camera-list" id="cameraListContainer">
+        <div style="text-align:center; padding:20px; color:#aaa;">กำลังโหลดข้อมูล...</div>
+    </div>
+</div>
+<button class="sidebar-toggle-float" id="openSidebarBtn"><i class="fas fa-bars"></i></button>
+
+<div id="map"></div>
+
+<script>
+    // ข้อมูลกล้องทั้งหมด (158 จุดเดิม + สถานี M7 พิกัดแม่น้ำ)
+    const rawCameras = [
+        { "name": "ประตูทางเข้าศาลากลางเก่าทิศเหนือ", "streamId": "https://38.159.250.22/wowza/cam0001.stream/playlist.m3u8", "lat": "15.230278", "lng": "104.855278" },
+        { "name": "สามแยกบ้านเกตศิริ ส่องสวนกัน", "streamId": "cam0002", "lat": "15.231944", "lng": "104.849722" },
+        { "name": "สามแยกบ้านเกตศิริ ส่องสวนกัน", "streamId": "cam0003", "lat": "15.231944", "lng": "104.85" },
+        { "name": "สามแยกร้านสิรินกาแฟติดชวาลาใน", "streamId": "cam0004", "lat": "15.232222", "lng": "104.848889" },
+        { "name": "สี่แยกไฟแดงเรือนจำ เสาไฟทิศใต้กะเสาทิศตะวันออก", "streamId": "cam0005", "lat": "15.2325", "lng": "104.846667" },
+        { "name": "สี่แยกไฟแดงเรือนจำ เสาไฟทิศใต้กะเสาทิศตะวันออก", "streamId": "cam0006", "lat": "15.2325", "lng": "104.846667" },
+        { "name": "ถนนพโลชัยหน้าเรือนจำปากซอยข้างโรงน้ำเข็ง", "streamId": "cam0007", "lat": "15.2335", "lng": "104.841111" },
+        { "name": "สี่แยกประกันสังคม", "streamId": "cam0008", "lat": "15.234222", "lng": "104.836083" },
+        { "name": "สี่แยกไฟแดงประปาอุบล", "streamId": "cam0009", "lat": "15.237778", "lng": "104.836389" },
+        { "name": "สี่แยก ร.ร.อ.หน่องปากซอยสรรพสิทธ์14", "streamId": "cam0010", "lat": "15.237222", "lng": "104.841389" },
+        { "name": "สี่แยกไฟแดงร.รสามัคคี", "streamId": "cam0011", "lat": "15.236389", "lng": "104.846667" },
+        { "name": "สามแยกแขวงการทาง 1", "streamId": "cam0012", "lat": "15.237944", "lng": "104.846917" },
+        { "name": "สามแยกชลประทาน", "streamId": "cam0013", "lat": "15.239722", "lng": "104.846944" },
+        { "name": "เสาไฟหน้าประตู ศนจ.", "streamId": "cam0014", "lat": "15.243889", "lng": "104.847222" },
+        { "name": "เสาไฟข้างสะพานลอย ม.ราชภัฏหลังศูนย์คอมฯ", "streamId": "cam0015", "lat": "15.245833", "lng": "104.845833" },
+        { "name": "ถ.สุขาอุปถัมภ์ (ปากซอยแซบซอย 9 เก่า)", "streamId": "cam0016", "lat": "15.251944", "lng": "104.835278" },
+        { "name": "หน้าวัดป่าแสงอุดม ซ.แจ้งสนิท 21", "streamId": "cam0017", "lat": "15.253889", "lng": "104.830278" },
+        { "name": "ถ.เลี่ยงเมือง 9 ตัด ถ.จันทร์พวง", "streamId": "cam0018", "lat": "15.251944", "lng": "104.829167" },
+        { "name": "ซอยชลประทานท่าบ่อ 2", "streamId": "cam0019", "lat": "15.248889", "lng": "104.827222" },
+        { "name": "ชลประทานท่าบ่อ 3 สามแยก กกยาง", "streamId": "cam0020", "lat": "15.246111", "lng": "104.831667" },
+        { "name": "สะพานหน้า รพ.พระศรีฯส่องใส่แยกไฟแดง", "streamId": "cam0021", "lat": "15.250278", "lng": "104.840556" },
+        { "name": "จุดกลับรถซอยแจ้งสนิท 4.2  หน้าร้าน20+", "streamId": "cam0022", "lat": "15.252778", "lng": "104.8375" },
+        { "name": "ถ.แจ้งสนิทข้างร้านโชคชัย เสา ป้ายศรีสวัสดิ์", "streamId": "cam0023", "lat": "15.255", "lng": "104.834722" },
+        { "name": "จุดกลับรถ ก่อนถึงแยกดงอู่ผึ้ง ส้มตำถาดเก่า", "streamId": "cam0024", "lat": "15.256667", "lng": "104.832222" },
+        { "name": "หน้าปากซอยข้างเดอะโฮมเสาไฟเสาแรก", "streamId": "cam0025", "lat": "15.261389", "lng": "104.833333" },
+        { "name": "หน้าประตูวัดหนองบัว (ด้านนอกวัด)", "streamId": "cam0026", "lat": "15.263889", "lng": "104.840556" },
+        { "name": "ซอยข้างโปลี ซ.ชยางกูร 21ส่องปากซอย (ยงสวงนเก่า)", "streamId": "cam0027", "lat": "15.265556", "lng": "104.844167" },
+        { "name": "ตรงข้ามปากซอยชยางกูร 40 ติดเสาไฟหน้า(โตโยต้าสาขาชยางกูร)", "streamId": "cam0028", "lat": "15.271111", "lng": "104.842222" },
+        { "name": "ปากซ. ชยางกูร 34 เสาไฟต้นแรก", "streamId": "cam0029", "lat": "15.266667", "lng": "104.843889" },
+        { "name": "แยกไฟแดงหนองบัว ส่องขาออกมาจาก ถ.ธรรมวิถี", "streamId": "cam0030", "lat": "15.262222", "lng": "104.845556" },
+        { "name": "ปากซอยสุขาสงเคราะห์", "streamId": "cam0031", "lat": "15.26", "lng": "104.846389" },
+        { "name": "หน้าตึกสุนีย์ ส่องแยกไฟแดงรถขาเข้าชยางกูร", "streamId": "cam0032", "lat": "15.2575", "lng": "104.847222" },
+        { "name": "หน้าโลตัส ส่องจุดกลับรถ ตู้ติดเสาไฟ(ปากซอย ชยางกูร10)เสาแรก", "streamId": "cam0033", "lat": "15.251667", "lng": "104.849167" },
+        { "name": "ทางออก ธกส.ส่อง แยก.เนวาด้า", "streamId": "cam0034", "lat": "15.248889", "lng": "104.85" },
+        { "name": "หน้าตังปักอุบลฯ ส่องทางออกศูนย์วิทย์ฯ", "streamId": "cam0035", "lat": "15.246389", "lng": "104.850833" },
+        { "name": "แยกโตโยต้าอุบลฯ", "streamId": "cam0036", "lat": "15.24", "lng": "104.853056" },
+        { "name": "สี่แยกปั้ม ESSo  เสาหน้าป้อมยามจร", "streamId": "cam0037", "lat": "15.237806", "lng": "104.853972" },
+        { "name": "สี่แยกผาแดงตัด ถ.สุริยาตร์ (เสาไฟหน้าร้านชิดชม)", "streamId": "cam0038", "lat": "15.2375", "lng": "104.8575" },
+        { "name": "สี่แยกไฟแดงหลังวัดแจ้ง", "streamId": "cam0039", "lat": "15.2375", "lng": "104.860556" },
+        { "name": "สามแยกหยวนสเต็กข้างปตท.กองบิน", "streamId": "cam0040", "lat": "15.239167", "lng": "104.8625" },
+        { "name": "ทางเข้าสนามบินจุดกลับรถ", "streamId": "cam0041", "lat": "15.244722", "lng": "104.866667" },
+        { "name": "สี่แยกไฟแดงสำนักงานขนส่งเก่า", "streamId": "cam0042", "lat": "15.239444", "lng": "104.864167" },
+        { "name": "สี่แยกอุปลีสานตัดพลแพน (ร้านปอนด์เปรี้ยว)", "streamId": "cam0043", "lat": "15.239306", "lng": "104.8665" },
+        { "name": "สี่แยกไฟแดงใกล้บ้านส.สสุทัศน์ แยกป่าช้าแขก", "streamId": "cam0044", "lat": "15.239167", "lng": "104.868889" },
+        { "name": "ท้ายซอยอุบล-ตระการ 14 ข้างอ่างเก็บน้ำห้วยวังนอง", "streamId": "cam0045", "lat": "15.248611", "lng": "104.879444" },
+        { "name": "ท้าย ซอยอุบล-ตระการ 8.1 (ข้างอ่างเสาไฟกกแซว)", "streamId": "cam0046", "lat": "15.245833", "lng": "104.8775" },
+        { "name": "แยกห้วยวังนอง (เสาไฟ canation)โค้งเข้าอ่าง", "streamId": "cam0047", "lat": "15.243056", "lng": "104.876944" },
+        { "name": "ถ.สมเด็จซอยศูนย์สาธารณะสุขศาลาสุดซอยสนามกีฬาปะดู่เสาไฟอู่รถ", "streamId": "cam0048", "lat": "15.240833", "lng": "104.877778" },
+        { "name": "สามแยก ถ.สุริยาตร์ ซอย2 ทางไปสะพานห้วยวังนองหลังสรรพสามิต", "streamId": "cam0049", "lat": "15.237389", "lng": "104.877083" },
+        { "name": "หน้าวัดศรีประดู่ ถ.บูรพานอก", "streamId": "cam0050", "lat": "15.236389", "lng": "104.873889" },
+        { "name": "สี่แยกกรุงไทยบ้านดู่", "streamId": "cam0051", "lat": "15.236111", "lng": "104.869722" },
+        { "name": "สี่แยกไฟแดงจำปาหอม", "streamId": "cam0052", "lat": "15.233611", "lng": "104.870278" },
+        { "name": "สี่แยกไฟแดงรพ.อุบลรักษ์ (เสาไฟร้านขายยา)", "streamId": "cam0053", "lat": "15.231111", "lng": "104.870556" },
+        { "name": "ถ.เขื่อนธานีตัดถ.บูรพาใน(สามแยกสนง.เกรียงเก่า)", "streamId": "cam0054", "lat": "15.228889", "lng": "104.871111" },
+        { "name": "แยก ถ.พลแพนตัดเขื่อนธานี (ทางลงหาดวัดใต้)", "streamId": "cam0055", "lat": "15.2275", "lng": "104.868056" },
+        { "name": "สี่แยกตลาดกกยาง (ถ.พลแพนตัดศรีณรงค์)", "streamId": "cam0056", "lat": "15.228889", "lng": "104.867778" },
+        { "name": "สี่แยกวิทยาลัยพยาบาล (เสาฝั่ง รพ.)", "streamId": "cam0057", "lat": "15.235833", "lng": "104.866667" },
+        { "name": "แยกไฟแดง รพ.ใหญ่/สถานีตำรวจ (เสาไฟเภสัชชุมชน)", "streamId": "cam0058", "lat": "15.235556", "lng": "104.864444" },
+        { "name": "สี่แยกไฟแดงนิยมเฟอร์นิเจอร์เก่า", "streamId": "cam0059", "lat": "15.232778", "lng": "104.860278" },
+        { "name": "สี่แยกไฟแดงศาลจังหวัด", "streamId": "cam0060", "lat": "15.233056", "lng": "104.858056" },
+        { "name": "สี่แยกไฟแดงร้านตี๋ข้าวต้มติดกล้อง เสาไฟหน้าร้านฟาร์โร(มิเตอร์ติดเสาข้างตี๋ข้าวต้ม)", "streamId": "cam0061", "lat": "15.235556", "lng": "104.857222" },
+        { "name": "สี่แยกไฟแดงยงกิจอลูมิเนียมหน้าวัดแจ้ง", "streamId": "cam0062", "lat": "15.235556", "lng": "104.860278" },
+        { "name": "สี่แยกกิโลศูนย์ เสาไฟหน้าร้านกิตบรรณขายหนังสือ", "streamId": "cam0063", "lat": "15.235556", "lng": "104.854167" },
+        { "name": "สี่แยกขายดีภัตรคาร ถ.จงกลนิธารตัด ถ.สรรพสิทธิ", "streamId": "cam0064", "lat": "15.235833", "lng": "104.851667" },
+        { "name": "สี่แยกไฟแดงที่ดินจังหวัด", "streamId": "cam0065", "lat": "15.233889", "lng": "104.851667" },
+        { "name": "วงเวียนเล็กหน้าธนาคารออมสิน ติดเสาทางเข้าปากซอยพิชิตรังสรรค์1", "streamId": "cam0066", "lat": "15.233611", "lng": "104.854167" },
+        { "name": "สี่แยกอุบลพลาซ่า ถ.พโลชัยตัดพรหมราชเสาไฟมุมตึก", "streamId": "cam0067", "lat": "15.231389", "lng": "104.855278" },
+        { "name": "สี่แยกไฟแดงแม่ฮาย 1", "streamId": "cam0068", "lat": "15.231667", "lng": "104.851667" },
+        { "name": "สี่แยกไฟแดงข้างวัดศรีอุบล หน้าศาลากลางเก่า", "streamId": "cam0069", "lat": "15.228611", "lng": "104.856111" },
+        { "name": "สี่แยกไฟแดงข้างวัดศรีอุบล หน้าศาลากลางเก่า", "streamId": "cam0070", "lat": "15.228611", "lng": "104.856111" },
+        { "name": "แยกไฟแดงทิศเหนือ ร.ร.อนุบาลอุบล", "streamId": "cam0071", "lat": "15.231111", "lng": "104.86" },
+        { "name": "แยกไฟแดงอุบลภาพยนตร์เก่า (เสาไฟหน้า ส.ศักดิ์ยนต์)", "streamId": "cam0072", "lat": "15.230556", "lng": "104.861944" },
+        { "name": "แยกไฟจวนผู้ว่า", "streamId": "cam0073", "lat": "15.230556", "lng": "104.864722" },
+        { "name": "สี่แยกไฟแดง ถ.เทพโยธีตัด ถ.ศรีณรงค์ (แยกบุญนิยม)", "streamId": "cam0074", "lat": "15.228611", "lng": "104.865" },
+        { "name": "แยกไฟแดงร้านติ่งชาโต้ ถ.เขื่อนธานีตัดเทพโยธี", "streamId": "cam0075", "lat": "15.227778", "lng": "104.865278" },
+        { "name": "ถ.ศรีณรงค์ตัด ถ.หลวง แยกไปรษณีย์อุบล (เสาไฟร้านยิ้มๆ)", "streamId": "cam0076", "lat": "15.228611", "lng": "104.861389" },
+        { "name": "สี่แยกไฟแดงตลาดโต้รุ่ง เสาไฟร้านจงเฮง", "streamId": "cam0077", "lat": "15.227222", "lng": "104.858889" },
+        { "name": "สี่แยกราชบุตร (เสาไฟร้านสรินกาแฟ)", "streamId": "cam0078", "lat": "15.225833", "lng": "104.858889" },
+        { "name": "สี่แยกร้านปิ่นเพชรเก่า ถ.พรหมราชตัดถ.อุบลศักดิ์", "streamId": "cam0079", "lat": "15.225833", "lng": "104.859722" },
+        { "name": "ถ.พรมราชตัด ถ.ยุทธภัณฑ์ประตูวัดหลวง(เสาไฟร้านวัฒนสิน)", "streamId": "cam0080", "lat": "15.225278", "lng": "104.860278" },
+        { "name": "ถ.พรมเทพตัดราชบุตร แยกร้านล้ำฟ้ามิวสิค (เสาไฟร้านทอง)", "streamId": "cam0081", "lat": "15.225", "lng": "104.859167" },
+        { "name": "วงเวียนน้ำพุ เสาไฟหน้าร้านแสงอุดม", "streamId": "cam0082", "lat": "15.224444", "lng": "104.856667" },
+        { "name": "ถ.พรหมราชตัด ถ.ศรีทอง หลังอาชีวะ", "streamId": "cam0083", "lat": "15.225278", "lng": "104.855556" },
+        { "name": "ทางเข้าวัดศรีอุบลทิศใต้เสาไฟด้านอาชีวะ", "streamId": "cam0084", "lat": "15.226667", "lng": "104.855556" },
+        { "name": "สี่แยกไฟแดง หอสมุดประชาชน (ปั้มเชลล์)", "streamId": "cam0085", "lat": "15.226944", "lng": "104.856667" },
+        { "name": "ปากซอยข้าง ร.ร.ศรีอีสาณ เสาไฟหน้าปากซอย", "streamId": "cam0086", "lat": "15.224722", "lng": "104.859167" },
+        { "name": "ริมมูลท่าตลาดใหญ่ใต้สะพาน 200 ปี ติดโคมไฟส่องเข้าใต้อาคารตลาด", "streamId": "cam0087", "lat": "15.223333", "lng": "104.8575" },
+        { "name": "ริมมูลฝั่งวัดหลวง (ทางลงริมมูลตลาดใหญ่)", "streamId": "cam0088", "lat": "15.223611", "lng": "104.859167" },
+        { "name": "ริมน้ำมูลท่าน้ำวัดหลวง", "streamId": "cam0089", "lat": "15.223611", "lng": "104.860556" },
+        { "name": "ริมมูลทางลงพุทธก๋งหั่นไปตลาดไปตลาดใหญ่", "streamId": "cam0090", "lat": "15.224167", "lng": "104.8625" },
+        { "name": "ริมน้ำมูลทางลงศาลาพุทธก๋ง หันไปทางกรมเจ้าท่า", "streamId": "cam0091", "lat": "15.224167", "lng": "104.8625" },
+        { "name": "ริมน้ำมูลทางลงหน้าสนง.กรมเจ้าท่า", "streamId": "cam0092", "lat": "15.224722", "lng": "104.865556" },
+        { "name": "สี่แยกไฟแดงอาลัยสปอร์ท", "streamId": "cam0093", "lat": "15.233333", "lng": "104.866944" },
+        { "name": "สี่แยกไฟแดง จั๊บ 99 เสาไฟหน้าร้านจั๊บ 99", "streamId": "cam0094", "lat": "15.233056", "lng": "104.864722" },
+        { "name": "สี่แยก หลัง รพ.ใหญ่ข้างหลังวิทยาลัยพยาบาลตัดสุริยาตร์", "streamId": "cam0095", "lat": "15.237222", "lng": "104.866389" },
+        { "name": "โค้งสามแยกอุบลตระการตัดถ.อุปลีสาน", "streamId": "cam0096", "lat": "15.238889", "lng": "104.872222" },
+        { "name": "สามแยกสมเด็จตัดอุปลีสาน สามแยกอุบลสายฟ้า 2", "streamId": "cam0097", "lat": "15.238611", "lng": "104.874167" },
+        { "name": "สามแยกหน้าซอยอุบลตระการ ซ.5", "streamId": "cam0098", "lat": "15.248611", "lng": "104.876667" },
+        { "name": "สามแยกไฟแดงข้างร้านอุทัยกรอบรูป ถ.อุปลีสานติดผาแดง", "streamId": "cam0099", "lat": "15.239444", "lng": "104.857778" },
+        { "name": "ถนนกลางตลาดท่าวังหิน ส่องสวนกัน คนละเสาไฟ", "streamId": "cam0100", "lat": "15.236111", "lng": "104.836111" },
+        { "name": "ถนนกลางตลาดท่าวังหิน ส่องสวนกัน คนละเสาไฟ", "streamId": "cam0101", "lat": "15.236389", "lng": "104.836111" },
+        { "name": "ชลประทานท่าบ่อ –หน้าทางเข้าประมงทางทิศตะวันตก", "streamId": "cam0102", "lat": "15.242778", "lng": "104.834722" },
+        { "name": "อยู่กลางสวนห้วยม่วงเสาเดียวกัน#104", "streamId": "cam0103", "lat": "15.244722", "lng": "104.833611" },
+        { "name": "อยู่กลางสวนห้วยม่วงเสาเดียวกัน#1", "streamId": "cam0104", "lat": "15.244167", "lng": "104.833889" },
+        { "name": "ซอยแจ้งสนิท1สามแยกซอยเข้าหลังร.ร.เบ็ญฯฝั่งหน้าอาคาร สาธารณสุขศาสตร์", "streamId": "cam0105", "lat": "15.244167", "lng": "104.840556" },
+        { "name": "สี่แยกสุขาอุปถัมภ์ ซ.เลี่ยงเมือง 7", "streamId": "cam0106", "lat": "15.248056", "lng": "104.833333" },
+        { "name": "ซอย สุขาอุปถัมภ์ 5 ติด ซ. เลี่ยงเมือง 7 ปากซอยหน้ากรีนปาร์ค", "streamId": "cam0107", "lat": "15.249722", "lng": "104.831389" },
+        { "name": "ถ.เลี่ยงเมืองหน้าจุดกลับรถ หน้าอุบลวิบูลการยาง", "streamId": "cam0108", "lat": "15.251111", "lng": "104.8275" },
+        { "name": "ซ.ชยางกูร 12 ติด ซ.12.3(ซอยข้างโลตัส) สามแยกเยื้องๆแทนแมนชั่น", "streamId": "cam0109", "lat": "15.253889", "lng": "104.8525" },
+        { "name": "สามแยก ถ.นครบาลตัดอุปสาน ใกล้(ส้มตำทบ.)", "streamId": "cam0110", "lat": "15.239167", "lng": "104.861111" },
+        { "name": "สี่แยกร้านลัคกี้", "streamId": "cam0111", "lat": "15.225556", "lng": "104.856944" },
+        { "name": "สี่แยกร้านเนสกาแฟ  ถ.ศรีณรงค์ตัด ถ.ราชวงค์", "streamId": "cam0112", "lat": "15.228611", "lng": "104.863333" },
+        { "name": "สี่แยกไฟแดงอุบลพลาซ่าเสาหน้าร้านเมืองทองเครื่องเย็น", "streamId": "cam0113", "lat": "15.230278", "lng": "104.855833" },
+        { "name": "ถนนพรหมราชตัดถนนเบ็ญจะมะสี่แยกวัดโลมัน ทางเข้า ร.ร.พระกุมาร", "streamId": "cam0114", "lat": "15.226667", "lng": "104.852222" },
+        { "name": "สามแยกถนนศรีณรงค์หน้าสาธารณสุขอำเภอเมือง", "streamId": "cam0115", "lat": "15.228611", "lng": "104.853333" },
+        { "name": "สามแยกหน้า ร.ร.สามัคคี  เสาไฟหน้าร้านชัยศิลป์", "streamId": "cam0116", "lat": "15.234722", "lng": "104.846667" },
+        { "name": "สี่แยกชวาลาในตัดพิชิตรังสรรค์ แยกส้มตำวังแก้วเก่า", "streamId": "cam0117", "lat": "15.234167", "lng": "104.849444" },
+        { "name": "สี่แยกหลังวัดทองนพคุณ เสาหน้า SP. คอม", "streamId": "cam0118", "lat": "15.235556", "lng": "104.853333" },
+        { "name": "ถ.ชวาลาในตัดสุริยาตร์ปากซอย สแตนดาร์ต", "streamId": "cam0119", "lat": "15.237889", "lng": "104.849917" },
+        { "name": "ปาก ซ.แจ้งสนิท 6 ข้างร้านขาย ถ้วย-จาน", "streamId": "cam0120", "lat": "15.255278", "lng": "104.834444" },
+        { "name": "สี่แยกพิชิตรังสรรค์ ตัด ถ.หลวงไฟแดงปิ่นณภัทร", "streamId": "cam0121", "lat": "15.232778", "lng": "104.8625" },
+        { "name": "สี่แยก ร.ร.ปทุมวิทยากร ถ.อุบล-ตระการตัดเจริญราษฏร์ ทิศใต้", "streamId": "cam0122", "lat": "15.241111", "lng": "104.873611" },
+        { "name": "สี่แยกถนนบรูพานอกตัดสุริยาตร์ ทิศเหนือวัดศรีประดู่", "streamId": "cam0123", "lat": "15.237222", "lng": "104.873333" },
+        { "name": "สี่แยกตลาดบ้านดู่ สุริยาตร์ตัดบูรพาใน", "streamId": "cam0124", "lat": "15.2375", "lng": "104.869444" },
+        { "name": "แยก ถ.อุปลีสานตัดปากซอยภาษีเจริญ (หน้าร้านโกกั้ง)", "streamId": "cam0125", "lat": "15.238889", "lng": "104.871667" },
+        { "name": "ริมน้ำมูลหลังตลาดใหญ่ ติดเสาไฟส่องสว่างหันเข้าอาคารที่เก็บของ", "streamId": "cam0160", "lat": "15.223333", "lng": "104.8575" },
+        { "name": "เสาโคมไฟหน้าตลาดใหญ่หันเข้าอาคารตลาด", "streamId": "cam0161", "lat": "15.224167", "lng": "104.858611" },
+        { "name": "เสาโคมไฟหน้าตลาดใหญ่หันไปลานจอดรถ", "streamId": "cam0162", "lat": "15.224167", "lng": "104.858611" },
+        { "name": "เสาโคมไฟหน้าตลาดใหญ่หันไปทางออกสะพานเสรี", "streamId": "cam0163", "lat": "15.224167", "lng": "104.858333" },
+        { "name": "ถนนพิชิตรังสรรค์ตัดถ.อุปราชข้างแว่นท๊อปเจริญตลาดน้อยส่องไฟแดง", "streamId": "cam0164", "lat": "15.233611", "lng": "104.855278" },
+        { "name": "ปากซอยเล็กด้านข้างตลาดน้อย (ตลาด2)", "streamId": "cam0165", "lat": "15.233889", "lng": "104.855278" },
+        { "name": "สุดซอยติดในอาคารหน้าศาลเจ้าตลาดน้อย (ตลาด2)", "streamId": "cam0166", "lat": "15.234167", "lng": "104.855278" },
+        { "name": "บริเวณ รอบตลาดเทศบาล 5", "streamId": "cam0167", "lat": "15.235", "lng": "104.869167" },
+        { "name": "บริเวณ รอบตลาดเทศบาล 5", "streamId": "cam0168", "lat": "15.235278", "lng": "104.869167" },
+        { "name": "บริเวณ รอบตลาดเทศบาล 5", "streamId": "cam0169", "lat": "15.235278", "lng": "104.868333" },
+        { "name": "บริเวณ รอบตลาดเทศบาล 5", "streamId": "cam0170", "lat": "15.234722", "lng": "104.868333" },
+        { "name": "หน้าตลาด 6 ติดเสาไฟ (ส่องลานจอดรถเข็นขายของ)", "streamId": "cam0171", "lat": "15.242778", "lng": "104.851944" },
+        { "name": "หน้าอาคารตลาด 6 ส่องเข้าในอาคาร", "streamId": "cam0172", "lat": "15.2425", "lng": "104.851667" },
+        { "name": "ด้านหลังตลาด 6 สามแยก", "streamId": "cam0173", "lat": "15.2425", "lng": "104.850833" },
+        { "name": "ด้านหลังส่องสามแยก ทางเข้าไป ร.ร.นารีฯ", "streamId": "cam0174", "lat": "15.242222", "lng": "104.851111" },
+        { "name": "หน้าวัดบ้านนาควาย", "streamId": "cam0175", "lat": "15.260833", "lng": "104.851944" },
+        { "name": "ในสวนหนองฮางท้ายสวนทิศใต้ติดตรงโคมไฟสว่าง ทางออก", "streamId": "cam0176", "lat": "15.263611", "lng": "104.853333" },
+        { "name": "ในสวนหนองฮางด้านหน้ามุมสวนทางเข้า ตรงเสาทรู", "streamId": "cam0177", "lat": "15.263889", "lng": "104.852222" },
+        { "name": "ในสวนหนองฮางด้านหน้า ทางเข้าสวน", "streamId": "cam0178", "lat": "15.263889", "lng": "104.852222" },
+        { "name": "หน้าหมู่บ้านสาริน 9", "streamId": "cam0179", "lat": "15.264444", "lng": "104.851389" },
+        { "name": "ศูนย์สาธารณะสุขหนองบัวในวัดหนองบัวหันเข้าอาคาร(ติดเสาเดียวกับ#26)", "streamId": "cam0180", "lat": "15.263889", "lng": "104.840556" },
+        { "name": "ในวัดหนองบัวส่องเข้าอาคารสาธารณะสุข(เสาเดียวกะ#182)", "streamId": "cam0181", "lat": "15.263611", "lng": "104.840278" },
+        { "name": "ในวัดหนองบัวส่องมาทางพระธาตุหนองบัง(เสาเดียวกะ#181)", "streamId": "cam0182", "lat": "15.263611", "lng": "104.840278" },
+        { "name": "ซอยเลี่ยงเมือง3ตัดธรรมวิถี(ซอยหอพักมยุรีเข้าลัดเข้าตลาดนิกร)", "streamId": "cam0183", "lat": "15.266389", "lng": "104.837778" },
+        { "name": "ศูนย์ดับเพลิงแจ้งสนิท หลังปั้มบางจาก", "streamId": "cam0184", "lat": "15.254167", "lng": "104.836944" },
+        { "name": "ศูนย์ดับเพลิงแจ้งสนิท หลังปั้มบางจาก", "streamId": "cam0185", "lat": "15.254167", "lng": "104.836944" },
+        { "name": "สามแยกโชว์รุมรถเชพเก่า ถ.สุริยาตร์ตัดถ.จงกลนิธาร", "streamId": "cam0186", "lat": "15.237778", "lng": "104.851944" },
+        { "name": "ทางเข้าอาคารบ่อบำบัด ทน.อบ", "streamId": "cam0194", "lat": "15.231944", "lng": "104.876389" },
+        { "name": "หน้าสถานีดับเพลิงหันเข้าศูนย์จักรกล", "streamId": "cam0195", "lat": "15.232778", "lng": "104.875278" },
+        { "name": "ติดเสาเดียวข้างสวนสาธารณะบูรพา", "streamId": "cam0200", "lat": "15.233889", "lng": "104.875556" },
+        { "name": "ติดเสาเดียวข้างสวนสาธารณะบูรพา", "streamId": "cam0201", "lat": "15.233889", "lng": "104.875556" },
+        { "name": "สี่แยกหน้าสวนบูรพา ถ.พิชิตรังสรรค์ติดบรูพานอก", "streamId": "cam0202", "lat": "15.233889", "lng": "104.874722" },
+        { "name": "ทางเข้าหนองดินจี่ (ข้างวัดทุ่งศรีเมืองประตูทิศตะวันออก", "streamId": "cam0210", "lat": "15.229444", "lng": "104.861667" },
+        // สถานีวัดน้ำ M7 (พิกัดแม่น้ำที่ถูกต้อง)
+        { "name": "🌊 ระดับแม่น้ำมูล สถานี M7", "streamId": "https://38.159.250.22/wowza/cam108.stream/playlist.m3u8", "lat": "15.223637", "lng": "104.857576" }
+    ];
+
+    const BASE_STREAM = "https://38.159.250.22/wowza/";
+    const cameras = rawCameras.map(cam => {
+        let finalUrl = cam.streamId;
+        if (!cam.streamId.startsWith("http")) {
+            finalUrl = `${BASE_STREAM}${cam.streamId}.stream/playlist.m3u8`;
+        }
+        return {
+            name: cam.name,
+            lat: parseFloat(cam.lat),
+            lng: parseFloat(cam.lng),
+            streamUrl: finalUrl
+        };
+    });
+
+    document.getElementById("camCountSpan").innerText = cameras.length;
+
+    // ---------- แผนที่ ----------
+    const googleHybrid = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains: ['mt0','mt1','mt2','mt3'],
+        attribution: '&copy; Google Hybrid'
+    });
+    const googleSat = L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains: ['mt0','mt1','mt2','mt3'],
+        attribution: '&copy; Google Satellite'
+    });
+    const darkLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; CARTO',
+        maxZoom: 19
+    });
+
+    const map = L.map('map', { zoomControl: true, layers: [googleHybrid] }).setView([15.24, 104.86], 14);
+    const baseMaps = {
+        "🛰️ Google Hybrid": googleHybrid,
+        "🛸 Google Satellite": googleSat,
+        "🌙 Dark Map": darkLayer
+    };
+    L.control.layers(baseMaps, null, { collapsed: false }).addTo(map);
+
+    // ไอคอนปกติ (สีส้ม/เหลือง)
+    const defaultIcon = L.icon({
+        iconUrl: 'https://i.ibb.co/4wQVkNGh/cctv-marker-online.webp',
+        iconSize: [36, 36],
+        iconAnchor: [18, 36],
+        popupAnchor: [0, -30]
+    });
+    const redIcon = L.icon({
+        iconUrl: 'https://i.ibb.co/4wQVkNGh/cctv-marker-online.webp',
+        iconSize: [36, 36],
+        iconAnchor: [18, 36],
+        popupAnchor: [0, -30],
+        className: 'red-marker'
+    });
+
+    let currentHls = null;
+
+    function getPopupContent(cam) {
+        const uniqueId = `vid_${cam.name.replace(/[^a-z0-9]/gi, '_')}_${Date.now()}`;
+        return `
+            <div class="camera-popup">
+                <div class="popup-title"><i class="fas fa-video"></i> ${cam.name}</div>
+                <div class="popup-coord"><i class="fas fa-map-marker-alt"></i> ${cam.lat.toFixed(6)}, ${cam.lng.toFixed(6)}</div>
+                <div class="video-container"><video id="${uniqueId}" controls autoplay muted playsinline style="width:100%; border-radius:18px;"></video></div>
+                <div class="stream-note"><i class="fas fa-play-circle"></i> สตรีม HLS (อาจใช้เวลาโหลด)</div>
+            </div>
+        `;
+    }
+
+    function bindPopupWithHls(marker, cam) {
+        marker.bindPopup(getPopupContent(cam));
+        marker.on('popupopen', function() {
+            if (currentHls) { currentHls.destroy(); currentHls = null; }
+            setTimeout(() => {
+                const popupNode = marker.getPopup().getElement();
+                if (!popupNode) return;
+                const videoElem = popupNode.querySelector('video');
+                if (!videoElem) return;
+                const streamUrl = cam.streamUrl;
+                if (Hls.isSupported()) {
+                    const hls = new Hls();
+                    hls.loadSource(streamUrl);
+                    hls.attachMedia(videoElem);
+                    hls.on(Hls.Events.MANIFEST_PARSED, () => videoElem.play().catch(e=>console.log));
+                    currentHls = hls;
+                } else if (videoElem.canPlayType("application/vnd.apple.mpegurl")) {
+                    videoElem.src = streamUrl;
+                    videoElem.addEventListener('loadedmetadata', () => videoElem.play());
+                } else {
+                    videoElem.parentElement.innerHTML = `<div style="color:white; background:#b91c1c; padding:12px;">ไม่รองรับ HLS</div>`;
+                }
+            }, 50);
+        });
+        marker.on('popupclose', () => { if (currentHls) { currentHls.destroy(); currentHls = null; } });
+    }
+
+    const markers = [];
+    cameras.forEach(cam => {
+        const isM7 = cam.name.includes("ระดับแม่น้ำมูล") || cam.name.includes("M7");
+        const icon = isM7 ? redIcon : defaultIcon;
+        const marker = L.marker([cam.lat, cam.lng], { icon });
+        bindPopupWithHls(marker, cam);
+        marker.addTo(map);
+        markers.push(marker);
+    });
+
+    const bounds = L.latLngBounds(cameras.map(c => [c.lat, c.lng]));
+    map.fitBounds(bounds.pad(0.1));
+
+    // สร้าง Sidebar และเพิ่ม event click ให้พาไปยัง marker พร้อมเปิด popup
+    function renderSidebar() {
+        const container = document.getElementById("cameraListContainer");
+        container.innerHTML = "";
+        cameras.forEach((cam, idx) => {
+            const div = document.createElement("div");
+            div.className = "camera-item";
+            div.innerHTML = `<strong><i class="fas fa-camera"></i> ${cam.name}</strong><div class="cam-coord">📍 ${cam.lat.toFixed(5)} , ${cam.lng.toFixed(5)}</div>`;
+            div.onclick = () => {
+                const targetMarker = markers.find(m => Math.abs(m.getLatLng().lat - cam.lat) < 0.000001 && Math.abs(m.getLatLng().lng - cam.lng) < 0.000001);
+                if (targetMarker) {
+                    map.panTo(targetMarker.getLatLng());
+                    targetMarker.openPopup();  // เปิด popup อัตโนมัติ
+                }
+            };
+            container.appendChild(div);
+        });
+    }
+    renderSidebar();
+
+    // เวลาไทย
+    function updateThaiTime() {
+        const now = new Date();
+        const formatter = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        document.getElementById("thaiDateTime").innerHTML = `<i class="far fa-clock"></i> ${formatter.format(now)}`;
+    }
+    updateThaiTime();
+    setInterval(updateThaiTime, 1000);
+
+    // Sidebar toggle
+    const sidebar = document.getElementById("sidebar");
+    document.getElementById("closeSidebarBtn").addEventListener("click", () => sidebar.classList.add("collapsed"));
+    document.getElementById("openSidebarBtn").addEventListener("click", () => sidebar.classList.remove("collapsed"));
+</script>
+</body>
+</html>
